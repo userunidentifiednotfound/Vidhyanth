@@ -372,6 +372,8 @@ function RouteDetail({
     pickup: string;
     drop: string;
     address: string;
+    latitude: string;
+    longitude: string;
   }>(null);
   const [vehicleForm, setVehicleForm] = useState(false);
   const [vehicleId, setVehicleId] = useState("");
@@ -492,6 +494,8 @@ function RouteDetail({
                   pickup: "",
                   drop: "",
                   address: "",
+                  latitude: "",
+                  longitude: "",
                 })
               }
             >
@@ -512,6 +516,7 @@ function RouteDetail({
                   <th scope="col">Pickup</th>
                   <th scope="col">Drop</th>
                   <th scope="col">Address</th>
+                  <th scope="col">Coordinates</th>
                   {canManage ? <th scope="col"> </th> : null}
                 </tr>
               </thead>
@@ -519,7 +524,7 @@ function RouteDetail({
                 {detail.stops.map((stop) =>
                   editing?.id === stop.id ? (
                     <tr key={stop.id}>
-                      <td colSpan={5}>
+                      <td colSpan={6}>
                         <StopEditor
                           initial={editing}
                           busy={busy}
@@ -551,6 +556,11 @@ function RouteDetail({
                       <td>{minutesToTime(stop.pickupTimeMinutes)}</td>
                       <td>{minutesToTime(stop.dropTimeMinutes)}</td>
                       <td>{stop.address ?? "—"}</td>
+                      <td>
+                        {stop.latitude !== null && stop.longitude !== null
+                          ? `${stop.latitude.toFixed(5)}, ${stop.longitude.toFixed(5)}`
+                          : "—"}
+                      </td>
                       {canManage ? (
                         <td>
                           <div className="actions-row" style={{ gap: "0.5rem" }}>
@@ -571,6 +581,14 @@ function RouteDetail({
                                       ? minutesToTime(stop.dropTimeMinutes)
                                       : "",
                                   address: stop.address ?? "",
+                                  latitude:
+                                    stop.latitude !== null
+                                      ? String(stop.latitude)
+                                      : "",
+                                  longitude:
+                                    stop.longitude !== null
+                                      ? String(stop.longitude)
+                                      : "",
                                 })
                               }
                             >
@@ -870,6 +888,8 @@ function StopEditor({
     pickup: string;
     drop: string;
     address: string;
+    latitude: string;
+    longitude: string;
   };
   busy: boolean;
   fieldErrors: Record<string, string>;
@@ -879,6 +899,8 @@ function StopEditor({
     pickupTimeMinutes?: number;
     dropTimeMinutes?: number;
     address?: string;
+    latitude?: number;
+    longitude?: number;
   }) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -887,6 +909,8 @@ function StopEditor({
   const [pickup, setPickup] = useState(initial.pickup);
   const [drop, setDrop] = useState(initial.drop);
   const [address, setAddress] = useState(initial.address);
+  const [latitude, setLatitude] = useState(initial.latitude);
+  const [longitude, setLongitude] = useState(initial.longitude);
 
   return (
     <div className="form-grid">
@@ -940,6 +964,34 @@ function StopEditor({
           onChange={(event) => setAddress(event.target.value)}
         />
       </div>
+      <div className="field">
+        <label htmlFor={`stop-lat-${initial.id ?? "new"}`}>Latitude</label>
+        <input
+          id={`stop-lat-${initial.id ?? "new"}`}
+          type="number"
+          step="0.00001"
+          min={-90}
+          max={90}
+          value={latitude}
+          placeholder="12.9716"
+          onChange={(event) => setLatitude(event.target.value)}
+        />
+        <FieldError message={fieldErrors.latitude} />
+      </div>
+      <div className="field">
+        <label htmlFor={`stop-lng-${initial.id ?? "new"}`}>Longitude</label>
+        <input
+          id={`stop-lng-${initial.id ?? "new"}`}
+          type="number"
+          step="0.00001"
+          min={-180}
+          max={180}
+          value={longitude}
+          placeholder="77.5946"
+          onChange={(event) => setLongitude(event.target.value)}
+        />
+        <FieldError message={fieldErrors.longitude} />
+      </div>
       <div className="actions-row" style={{ alignSelf: "end" }}>
         <button
           type="button"
@@ -956,6 +1008,8 @@ function StopEditor({
                 ? { dropTimeMinutes: timeToMinutes(drop) }
                 : {}),
               ...(address.trim() ? { address: address.trim() } : {}),
+              ...(latitude.trim() ? { latitude: Number(latitude) } : {}),
+              ...(longitude.trim() ? { longitude: Number(longitude) } : {}),
             })
           }
         >

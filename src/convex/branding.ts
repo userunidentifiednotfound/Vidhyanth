@@ -92,6 +92,28 @@ function publicLogoUrl(schoolId: Id<"schools">, kind: "logo" | "favicon", versio
   return `${base}/branding/logo/${schoolId}${stamp}`;
 }
 
+/**
+ * Logo and brand colours for a school, resolved on the server for printed
+ * documents such as ID cards.
+ */
+export async function schoolCardIdentity(
+  ctx: QueryCtx | MutationCtx,
+  schoolId: Id<"schools">,
+): Promise<{
+  logoUrl: string | null;
+  primaryColor: string;
+  secondaryColor: string;
+}> {
+  const branding = await brandingRow(ctx, schoolId);
+  return {
+    logoUrl: branding?.logoStorageId
+      ? publicLogoUrl(schoolId, "logo", branding.logoUpdatedAt)
+      : null,
+    primaryColor: branding?.primaryColor ?? DEFAULT_PRIMARY,
+    secondaryColor: branding?.secondaryColor ?? DEFAULT_SECONDARY,
+  };
+}
+
 /* -------------------------------------------------------------------------- */
 /* Admin settings                                                              */
 /* -------------------------------------------------------------------------- */

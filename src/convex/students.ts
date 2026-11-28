@@ -625,6 +625,9 @@ export const student = query({
         lastName: row.lastName,
         preferredName: row.preferredName ?? null,
         fullName: `${row.firstName} ${row.lastName}`,
+        photoUrl: row.photoStorageId
+          ? await ctx.storage.getUrl(row.photoStorageId)
+          : null,
         dateOfBirth: row.dateOfBirth ?? null,
         gender: row.gender ?? null,
         primaryLanguage: row.primaryLanguage ?? null,
@@ -1179,6 +1182,127 @@ export const setStudentStatus = mutation({
       metadata: { from: existing.status, to: status, reason: reason ?? null },
     });
     return { status };
+  },
+});
+
+/* -------------------------------------------------------------------------- */
+/* Photo                                                                       */
+/* -------------------------------------------------------------------------- */
+
+const STUDENT_PHOTO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const MAX_STUDENT_PHOTO_BYTES = 4 * 1024 * 1024;
+
+export const generateStudentPhotoUploadUrl = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    schoolId: v.id("schools"),
+    studentId: v.id("students"),
+  },
+  handler: async (ctx, args) => {
+    const context = await schoolContext(
+      ctx,
+      args.organizationId,
+      args.schoolId,
+      "student.update",
+    );
+    assertTenantWritable(context.organization, context.school);
+    const existing = await requireStudent(ctx, context.school, args.studentId);
+    if (existing.status === "archived") {
+      throw appError("VALIDATION", "Restore the student before changing the photo.");
+    }
+    return { uploadUrl: await ctx.storage.generateUploadUrl() };
+  },
+});
+
+/** Records an uploaded photo after checking its real type and size. */
+export const setStudentPhoto = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    schoolId: v.id("schools"),
+    studentId: v.id("students"),
+    storageId: v.id("_storage"),
+  },
+  handler: async (ctx, args) => {
+    const context = await schoolContext(
+      ctx,
+      args.organizationId,
+      args.schoolId,
+      "student.update",
+    );
+    assertTenantWritable(context.organization, context.school);
+    const existing = await requireStudent(ctx, context.school, args.studentId);
+    if (existing.status === "archived") {
+      throw appError("VALIDATION", "Restore the student before changing the photo.");
+    }
+
+    const metadata = await ctx.db.system.get("_storage", args.storageId);
+    if (!metadata) {
+      throw appError("VALIDATION", "That upload was not found.");
+    }
+    let contentType = metadata.contentType ?? "";
+    if (!contentType) {
+      const blob = await ctx.storage.get(args.storageId);
+      contentType = blob?.type ?? "";
+    }
+    if (!STUDENT_PHOTO_TYPES.includes(contentType)) {
+      await ctx.storage.delete(args.storageId);
+      throw appError(
+        "VALIDATION",
+        "Student photos must be a PNG, JPEG or WebP image.",
+      );
+    }
+    if (metadata.size > MAX_STUDENT_PHOTO_BYTES) {
+      await ctx.storage.delete(args.storageId);
+      throw appError("VALIDATION", "Student photos must be 4 MB or smaller.");
+    }
+
+    const previous = existing.photoStorageId;
+    await ctx.db.patch(existing._id, {
+      photoStorageId: args.storageId,
+      updatedAt: Date.now(),
+    });
+    if (previous && previous !== args.storageId) {
+      await ctx.storage.delete(previous);
+    }
+
+    await auditSchool(ctx, context, {
+      action: "student.photo_updated",
+      resourceType: "student",
+      resourceId: existing._id,
+      metadata: { contentType, size: metadata.size },
+    });
+    return { ok: true, photoUrl: await ctx.storage.getUrl(args.storageId) };
+  },
+});
+
+export const removeStudentPhoto = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    schoolId: v.id("schools"),
+    studentId: v.id("students"),
+  },
+  handler: async (ctx, args) => {
+    const context = await schoolContext(
+      ctx,
+      args.organizationId,
+      args.schoolId,
+      "student.update",
+    );
+    assertTenantWritable(context.organization, context.school);
+    const existing = await requireStudent(ctx, context.school, args.studentId);
+    if (existing.photoStorageId) {
+      await ctx.storage.delete(existing.photoStorageId);
+    }
+    await ctx.db.patch(existing._id, {
+      photoStorageId: undefined,
+      updatedAt: Date.now(),
+    });
+    await auditSchool(ctx, context, {
+      action: "student.photo_removed",
+      resourceType: "student",
+      resourceId: existing._id,
+    });
+    return { ok: true };
   },
 });
 

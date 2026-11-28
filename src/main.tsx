@@ -88,6 +88,9 @@ const PlatformPaymentGateway = lazy(
 const PlatformQuotations = lazy(
   () => import("./pages/app/platform/Quotations.tsx"),
 );
+const PlatformPrintRequests = lazy(
+  () => import("./pages/app/platform/PrintRequests.tsx"),
+);
 
 const SchoolOverview = lazy(() => import("./pages/app/school/Overview.tsx"));
 const SchoolProfile = lazy(() => import("./pages/app/school/Profile.tsx"));
@@ -145,6 +148,9 @@ const StudentImport = lazy(
 const StudentExport = lazy(
   () => import("./pages/app/school/students/ExportStudents.tsx"),
 );
+const StudentIdCards = lazy(
+  () => import("./pages/app/school/students/IdCards.tsx"),
+);
 const Enrollments = lazy(
   () => import("./pages/app/school/enrollments/Enrollments.tsx"),
 );
@@ -191,6 +197,15 @@ const SchoolTransportTrips = lazy(
 );
 const SchoolTransportReports = lazy(
   () => import("./pages/app/school/transport/Reports.tsx"),
+);
+const SchoolTransportDevices = lazy(
+  () => import("./pages/app/school/transport/Devices.tsx"),
+);
+const LibrarianPortal = lazy(
+  () => import("./pages/app/portals/librarian/Overview.tsx"),
+);
+const DriverPortal = lazy(
+  () => import("./pages/app/portals/driver/Overview.tsx"),
 );
 const SchoolFinance = lazy(() => import("./pages/app/school/Finance.tsx"));
 const SchoolFeeStructures = lazy(
@@ -548,6 +563,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="students/new" element={<StudentNew />} />
                   <Route path="students/import" element={<StudentImport />} />
                   <Route path="students/export" element={<StudentExport />} />
+                  <Route path="students/id-cards" element={<StudentIdCards />} />
                   <Route path="students/:studentId" element={<StudentDetail />} />
                   <Route
                     path="students/:studentId/edit"
@@ -602,6 +618,10 @@ createRoot(document.getElementById("root")!).render(
                   <Route
                     path="transport/reports"
                     element={<SchoolTransportReports />}
+                  />
+                  <Route
+                    path="transport/devices"
+                    element={<SchoolTransportDevices />}
                   />
                   <Route path="finance" element={<SchoolFinance />} />
                   <Route
@@ -766,6 +786,12 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="report-cards" element={<StudentReportCards />} />
                   <Route path="fees" element={<StudentFees />} />
                 </Route>
+                <Route path="portals/librarian" element={<PortalSchoolGate />}>
+                  <Route index element={<LibrarianPortal />} />
+                </Route>
+                <Route path="portals/driver" element={<PortalSchoolGate />}>
+                  <Route index element={<DriverPortal />} />
+                </Route>
                 <Route path="account" element={<Account />} />
                 <Route path="billing" element={<Billing />} />
                 <Route path="billing/custom-quote" element={<CustomQuote />} />
@@ -805,6 +831,10 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="health" element={<PlatformHealth />} />
                 <Route path="audit-logs" element={<PlatformAuditLogs />} />
                 <Route path="quotations" element={<PlatformQuotations />} />
+                <Route
+                  path="print-requests"
+                  element={<PlatformPrintRequests />}
+                />
                 <Route
                   path="settings/payment-gateway"
                   element={<PlatformPaymentGateway />}

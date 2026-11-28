@@ -6,8 +6,12 @@
  * assignments (student direction overlaps, the same vehicle or the same driver
  * on two routes) are rejected inside the mutation transaction. Personnel are
  * referenced through existing staff memberships — no separate driver records
- * with personal data are stored. No GPS or live tracking exists and none is
- * simulated.
+ * with personal data are stored.
+ *
+ * Phase 17 adds real tracking on top of the same records: the assigned driver
+ * publishes the vehicle's position from their phone, records boarding and
+ * drop-off per student, and eSSL biometric terminals push punches into the same
+ * boarding ledger through the authenticated HTTP endpoint in `essl.ts`.
  */
 
 import { v } from "convex/values";
@@ -19,11 +23,13 @@ import {
   assertTenantWritable,
   auditSchool,
   day,
+  localDate,
   oneOf,
   optionalText,
   paginate,
   schoolContext,
   text,
+  type SchoolContext,
 } from "./lib/school";
 
 type DbCtx = QueryCtx | MutationCtx;
@@ -36,6 +42,22 @@ const TRIP_DIRECTIONS = ["pickup", "dropoff"] as const;
 const ATTENDANCE_STATUSES = ["present", "absent", "late", "leave"] as const;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Optional WGS-84 coordinate, rejected when out of range. */
+function optionalCoordinate(
+  value: number | undefined,
+  label: "Latitude" | "Longitude",
+): number | undefined {
+  if (value === undefined) return undefined;
+  const limit = label === "Latitude" ? 90 : 180;
+  if (!Number.isFinite(value) || value < -limit || value > limit) {
+    throw appError(
+      "VALIDATION",
+      `${label} must be a number between -${limit} and ${limit}.`,
+    );
+  }
+  return value;
+}
 
 function dateString(value: string, label: string): string {
   if (!DATE_RE.test(value)) {
@@ -423,6 +445,8 @@ export const transportRouteDetail = query({
         pickupTimeMinutes: stop.pickupTimeMinutes ?? null,
         dropTimeMinutes: stop.dropTimeMinutes ?? null,
         address: stop.address ?? null,
+        latitude: stop.latitude ?? null,
+        longitude: stop.longitude ?? null,
       })),
       routeVehicles: routeVehicleRows,
       roster,
@@ -1146,6 +1170,8 @@ export const createTransportStop = mutation({
     pickupTimeMinutes: v.optional(v.number()),
     dropTimeMinutes: v.optional(v.number()),
     address: v.optional(v.string()),
+    latitude: v.optional(v.number()),
+    longitude: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const context = await schoolContext(
@@ -1176,6 +1202,8 @@ export const createTransportStop = mutation({
     const pickupTimeMinutes = optionalMinutes(args.pickupTimeMinutes, "Pickup time");
     const dropTimeMinutes = optionalMinutes(args.dropTimeMinutes, "Drop time");
     const address = optionalText(args.address ?? "", "Address", 300);
+    const latitude = optionalCoordinate(args.latitude, "Latitude");
+    const longitude = optionalCoordinate(args.longitude, "Longitude");
     const now = Date.now();
     const stopId = await ctx.db.insert("transportStops", {
       organizationId: school.organizationId,
@@ -1186,6 +1214,8 @@ export const createTransportStop = mutation({
       ...(pickupTimeMinutes !== undefined ? { pickupTimeMinutes } : {}),
       ...(dropTimeMinutes !== undefined ? { dropTimeMinutes } : {}),
       ...(address ? { address } : {}),
+      ...(latitude !== undefined ? { latitude } : {}),
+      ...(longitude !== undefined ? { longitude } : {}),
       createdAt: now,
       updatedAt: now,
     });
@@ -1209,6 +1239,8 @@ export const updateTransportStop = mutation({
     pickupTimeMinutes: v.optional(v.number()),
     dropTimeMinutes: v.optional(v.number()),
     address: v.optional(v.string()),
+    latitude: v.optional(v.number()),
+    longitude: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const context = await schoolContext(
@@ -1243,12 +1275,16 @@ export const updateTransportStop = mutation({
     const pickupTimeMinutes = optionalMinutes(args.pickupTimeMinutes, "Pickup time");
     const dropTimeMinutes = optionalMinutes(args.dropTimeMinutes, "Drop time");
     const address = optionalText(args.address ?? "", "Address", 300);
+    const latitude = optionalCoordinate(args.latitude, "Latitude");
+    const longitude = optionalCoordinate(args.longitude, "Longitude");
     await ctx.db.patch(stop._id, {
       name,
       sequence: args.sequence,
       pickupTimeMinutes,
       dropTimeMinutes,
       address: address ?? undefined,
+      latitude,
+      longitude,
       updatedAt: Date.now(),
     });
     await auditSchool(ctx, context, {
@@ -2148,5 +2184,590 @@ export const recordTransportVehicleMaintenance = mutation({
       },
     });
     return { recordId };
+  },
+});
+
+/* -------------------------------------------------------------------------- */
+/* Phase 17 — driver workspace, live location and boarding events              */
+/* -------------------------------------------------------------------------- */
+
+const BOARDING_STATUSES = ["boarded", "dropped"] as const;
+
+/** Membership ids the signed-in user holds inside this school context. */
+function membershipIdsOf(context: SchoolContext): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of context.access.matched) {
+    ids.add(String(entry.membership._id));
+  }
+  return ids;
+}
+
+/**
+ * The vehicle this user drives on a route. A transport manager may act on any
+ * route; everybody else must actually be the assigned driver.
+ */
+async function requireDriverRoute(
+  ctx: DbCtx,
+  context: SchoolContext,
+  routeId: Id<"transportRoutes">,
+): Promise<{
+  route: Doc<"transportRoutes">;
+  routeVehicle: Doc<"transportRouteVehicles">;
+  vehicle: Doc<"transportVehicles">;
+}> {
+  const route = await requireRouteInSchool(ctx, context.school, routeId);
+  const rows = await ctx.db
+    .query("transportRouteVehicles")
+    .withIndex("by_route", (q) => q.eq("routeId", route._id))
+    .collect();
+  const active = rows.filter((row) => row.status === "active");
+  const mine = membershipIdsOf(context);
+  const assigned = active.find(
+    (row) => row.driverMembershipId && mine.has(String(row.driverMembershipId)),
+  );
+  if (!assigned) {
+    throw appError(
+      "FORBIDDEN",
+      "You are not the assigned driver for this route.",
+    );
+  }
+  const vehicle = await ctx.db.get(assigned.vehicleId);
+  if (!vehicle) {
+    throw appError("NOT_FOUND", "The vehicle on this route is not available.");
+  }
+  return { route, routeVehicle: assigned, vehicle };
+}
+
+/**
+ * Everything the driver screen needs for today, in one live query: the routes
+ * assigned to this driver, the vehicle on each, the ordered stops, the roster
+ * with its latest boarding state, the latest reported position and the eSSL
+ * terminal attached to the vehicle.
+ */
+export const driverWorkspace = query({
+  args: {
+    organizationId: v.id("organizations"),
+    schoolId: v.id("schools"),
+    direction: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const context = await schoolContext(
+      ctx,
+      args.organizationId,
+      args.schoolId,
+      "portal.driver.read",
+    );
+    const school = context.school;
+    const direction = oneOf(
+      args.direction ?? "pickup",
+      TRIP_DIRECTIONS,
+      "Direction",
+    );
+    const date = localDate(Date.now(), school.timezone);
+    const mine = membershipIdsOf(context);
+
+    const routeVehicles = await ctx.db
+      .query("transportRouteVehicles")
+      .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+      .collect();
+    const assigned = routeVehicles.filter(
+      (row) =>
+        row.status === "active" &&
+        row.driverMembershipId &&
+        mine.has(String(row.driverMembershipId)),
+    );
+
+    const students = await ctx.db
+      .query("students")
+      .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+      .collect();
+    const studentById = new Map(students.map((row) => [row._id, row]));
+    const nameOf = (studentId: Id<"students">) => {
+      const student = studentById.get(studentId);
+      return student
+        ? `${student.firstName} ${student.lastName}`
+        : "Unknown student";
+    };
+
+    const routes = [];
+    for (const routeVehicle of assigned) {
+      const route = await ctx.db.get(routeVehicle.routeId);
+      if (!route || route.status !== "active") continue;
+      const vehicle = await ctx.db.get(routeVehicle.vehicleId);
+
+      const stops = (
+        await ctx.db
+          .query("transportStops")
+          .withIndex("by_route", (q) => q.eq("routeId", route._id))
+          .collect()
+      ).sort((a, b) => a.sequence - b.sequence);
+      const stopById = new Map(stops.map((stop) => [stop._id, stop]));
+
+      const session = await tripSessionFor(
+        ctx,
+        school._id,
+        route._id,
+        date,
+        direction,
+      );
+      const events = session
+        ? await ctx.db
+            .query("transportBoardings")
+            .withIndex("by_trip", (q) => q.eq("tripId", session._id))
+            .collect()
+        : [];
+
+      const latestByStudent = new Map<string, Doc<"transportBoardings">>();
+      for (const event of events) {
+        const key = String(event.studentId);
+        const current = latestByStudent.get(key);
+        if (!current || event.recordedAt >= current.recordedAt) {
+          latestByStudent.set(key, event);
+        }
+      }
+
+      const assignments = (
+        await activeStudentAssignmentsOf(ctx, route._id)
+      ).filter(
+        (row) => row.direction === "both" || row.direction === direction,
+      );
+
+      const roster = assignments
+        .map((assignment) => {
+          const student = studentById.get(assignment.studentId);
+          const event = latestByStudent.get(String(assignment.studentId));
+          const stop = stopById.get(assignment.stopId);
+          return {
+            assignmentId: assignment._id,
+            studentId: assignment.studentId,
+            name: student
+              ? `${student.firstName} ${student.lastName}`
+              : "Unknown student",
+            admissionNumber: student?.admissionNumber ?? "—",
+            stopName: stop?.name ?? "Unknown stop",
+            stopSequence: stop?.sequence ?? 999,
+            status: event?.status ?? null,
+            statusAt: event?.recordedAt ?? null,
+            source: event?.source ?? null,
+          };
+        })
+        .sort(
+          (a, b) =>
+            a.stopSequence - b.stopSequence || a.name.localeCompare(b.name),
+        );
+
+      const locationRows = vehicle
+        ? await ctx.db
+            .query("transportVehicleLocations")
+            .withIndex("by_vehicle", (q) => q.eq("vehicleId", vehicle._id))
+            .order("desc")
+            .take(1)
+        : [];
+      const lastLocation = locationRows[0] ?? null;
+
+      const devices = await ctx.db
+        .query("transportEsslDevices")
+        .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+        .collect();
+      const device =
+        devices.find(
+          (row) =>
+            row.status === "active" && row.vehicleId === routeVehicle.vehicleId,
+        ) ?? null;
+
+      routes.push({
+        routeId: route._id,
+        routeName: route.name,
+        vehicleId: routeVehicle.vehicleId,
+        vehicleLabel: vehicle
+          ? (vehicle.label ?? vehicle.registrationNumber)
+          : "Unassigned vehicle",
+        registrationNumber: vehicle?.registrationNumber ?? null,
+        tripStatus: session?.status ?? "none",
+        stops: stops.map((stop) => ({
+          id: stop._id,
+          name: stop.name,
+          sequence: stop.sequence,
+          latitude: stop.latitude ?? null,
+          longitude: stop.longitude ?? null,
+          pickupTimeMinutes: stop.pickupTimeMinutes ?? null,
+          dropTimeMinutes: stop.dropTimeMinutes ?? null,
+          studentCount: assignments.filter((row) => row.stopId === stop._id)
+            .length,
+        })),
+        roster,
+        recentEvents: [...events]
+          .sort((a, b) => b.recordedAt - a.recordedAt)
+          .slice(0, 20)
+          .map((event) => ({
+            id: event._id,
+            studentName: nameOf(event.studentId),
+            status: event.status,
+            at: event.recordedAt,
+            source: event.source,
+            latitude: event.latitude ?? null,
+            longitude: event.longitude ?? null,
+          })),
+        lastLocation: lastLocation
+          ? {
+              latitude: lastLocation.latitude,
+              longitude: lastLocation.longitude,
+              recordedAt: lastLocation.recordedAt,
+              accuracyMeters: lastLocation.accuracyMeters ?? null,
+              source: lastLocation.source,
+            }
+          : null,
+        essl: device
+          ? {
+              serial: device.serial,
+              label: device.label,
+              lastSeenAt: device.lastSeenAt ?? null,
+              lastPunchAt: device.lastPunchAt ?? null,
+            }
+          : null,
+        counts: {
+          total: roster.length,
+          boarded: roster.filter((row) => row.status === "boarded").length,
+          dropped: roster.filter((row) => row.status === "dropped").length,
+        },
+      });
+    }
+
+    return {
+      schoolName: school.name,
+      date,
+      direction,
+      routes,
+      can: {
+        track: context.permissions.has("transport.track"),
+        board: context.permissions.has("transport.boarding.record"),
+      },
+    };
+  },
+});
+
+/** Starts (or reopens) today's trip so the driver can begin recording. */
+export const startDriverTrip = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    schoolId: v.id("schools"),
+    routeId: v.id("transportRoutes"),
+    direction: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const context = await schoolContext(
+      ctx,
+      args.organizationId,
+      args.schoolId,
+      "portal.driver.read",
+    );
+    assertTenantWritable(context.organization, context.school);
+    const school = context.school;
+    const direction = oneOf(args.direction, TRIP_DIRECTIONS, "Direction");
+    const { route } = await requireDriverRoute(ctx, context, args.routeId);
+    if (route.status !== "active") {
+      throw appError("CONFLICT", "This route is not active.");
+    }
+    const date = localDate(Date.now(), school.timezone);
+    const now = Date.now();
+    const session = await tripSessionFor(
+      ctx,
+      school._id,
+      route._id,
+      date,
+      direction,
+    );
+
+    if (!session) {
+      const tripId = await ctx.db.insert("transportTrips", {
+        organizationId: school.organizationId,
+        schoolId: school._id,
+        routeId: route._id,
+        date,
+        direction,
+        status: "open",
+        recordedByUserId: context.access.userId,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await auditSchool(ctx, context, {
+        action: "transport.driver_trip_started",
+        resourceType: "transport_trip",
+        resourceId: tripId,
+        metadata: { routeId: route._id, date, direction },
+      });
+      return { tripId, status: "open" as const, date };
+    }
+
+    if (session.status === "finalized") {
+      await ctx.db.patch(session._id, {
+        status: "open",
+        finalizedAt: undefined,
+        finalizedByUserId: undefined,
+        recordedByUserId: context.access.userId,
+        updatedAt: now,
+      });
+    }
+    await auditSchool(ctx, context, {
+      action: "transport.driver_trip_started",
+      resourceType: "transport_trip",
+      resourceId: session._id,
+      metadata: { routeId: route._id, date, direction },
+    });
+    return { tripId: session._id, status: "open" as const, date };
+  },
+});
+
+/** Ends today's trip; attendance cannot be changed afterwards until reopened. */
+export const finishDriverTrip = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    schoolId: v.id("schools"),
+    routeId: v.id("transportRoutes"),
+    direction: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const context = await schoolContext(
+      ctx,
+      args.organizationId,
+      args.schoolId,
+      "portal.driver.read",
+    );
+    assertTenantWritable(context.organization, context.school);
+    const school = context.school;
+    const direction = oneOf(args.direction, TRIP_DIRECTIONS, "Direction");
+    const { route } = await requireDriverRoute(ctx, context, args.routeId);
+    const date = localDate(Date.now(), school.timezone);
+    const session = await tripSessionFor(
+      ctx,
+      school._id,
+      route._id,
+      date,
+      direction,
+    );
+    if (!session) {
+      throw appError("CONFLICT", "Start the trip before ending it.");
+    }
+    const now = Date.now();
+    await ctx.db.patch(session._id, {
+      status: "finalized",
+      finalizedAt: now,
+      finalizedByUserId: context.access.userId,
+      updatedAt: now,
+    });
+    await auditSchool(ctx, context, {
+      action: "transport.driver_trip_ended",
+      resourceType: "transport_trip",
+      resourceId: session._id,
+      metadata: { routeId: route._id, date, direction },
+    });
+    return { tripId: session._id, status: "finalized" as const };
+  },
+});
+
+/**
+ * Publishes one position for the driver's vehicle. Positions closer than three
+ * seconds apart are ignored, so a fast geolocation callback cannot flood the
+ * table or wake every connected parent on every GPS tick.
+ */
+export const recordVehicleLocation = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    schoolId: v.id("schools"),
+    routeId: v.id("transportRoutes"),
+    latitude: v.number(),
+    longitude: v.number(),
+    accuracyMeters: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const context = await schoolContext(
+      ctx,
+      args.organizationId,
+      args.schoolId,
+      "transport.track",
+    );
+    assertTenantWritable(context.organization, context.school);
+    const school = context.school;
+    const { vehicle } = await requireDriverRoute(ctx, context, args.routeId);
+    if (!Number.isFinite(args.latitude) || args.latitude < -90 || args.latitude > 90) {
+      throw appError("VALIDATION", "Latitude must be between -90 and 90.");
+    }
+    if (
+      !Number.isFinite(args.longitude) ||
+      args.longitude < -180 ||
+      args.longitude > 180
+    ) {
+      throw appError("VALIDATION", "Longitude must be between -180 and 180.");
+    }
+
+    const now = Date.now();
+    const previous = await ctx.db
+      .query("transportVehicleLocations")
+      .withIndex("by_vehicle", (q) => q.eq("vehicleId", vehicle._id))
+      .order("desc")
+      .take(1);
+    if (previous[0] && now - previous[0].recordedAt < 3000) {
+      return { recorded: false as const, recordedAt: previous[0].recordedAt };
+    }
+
+    await ctx.db.insert("transportVehicleLocations", {
+      organizationId: school.organizationId,
+      schoolId: school._id,
+      vehicleId: vehicle._id,
+      latitude: args.latitude,
+      longitude: args.longitude,
+      ...(args.accuracyMeters !== undefined
+        ? { accuracyMeters: Math.max(0, Math.round(args.accuracyMeters)) }
+        : {}),
+      source: "driver",
+      recordedByUserId: context.access.userId,
+      recordedAt: now,
+      createdAt: now,
+    });
+    return { recorded: true as const, recordedAt: now };
+  },
+});
+
+/**
+ * Records a student boarding or leaving the vehicle. The student must be
+ * actively assigned to this route for this direction. Repeating the latest
+ * state is a no-op, so a double tap or a retried request cannot create noise.
+ */
+export const recordStudentBoarding = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    schoolId: v.id("schools"),
+    routeId: v.id("transportRoutes"),
+    direction: v.string(),
+    assignmentId: v.id("transportStudentAssignments"),
+    status: v.string(),
+    latitude: v.optional(v.number()),
+    longitude: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const context = await schoolContext(
+      ctx,
+      args.organizationId,
+      args.schoolId,
+      "transport.boarding.record",
+    );
+    assertTenantWritable(context.organization, context.school);
+    const school = context.school;
+    const direction = oneOf(args.direction, TRIP_DIRECTIONS, "Direction");
+    const status = oneOf(args.status, BOARDING_STATUSES, "Status");
+    const { route, vehicle } = await requireDriverRoute(
+      ctx,
+      context,
+      args.routeId,
+    );
+
+    const assignment = await ctx.db.get(args.assignmentId);
+    if (!assignment || assignment.schoolId !== school._id) {
+      throw appError("NOT_FOUND", "That student assignment is not available.");
+    }
+    if (assignment.routeId !== route._id || assignment.status !== "active") {
+      throw appError(
+        "CONFLICT",
+        "That student is not actively assigned to this route.",
+      );
+    }
+    if (assignment.direction !== "both" && assignment.direction !== direction) {
+      throw appError(
+        "CONFLICT",
+        "That student is not assigned to this direction on this route.",
+      );
+    }
+
+    const date = localDate(Date.now(), school.timezone);
+    const now = Date.now();
+    let session = await tripSessionFor(
+      ctx,
+      school._id,
+      route._id,
+      date,
+      direction,
+    );
+    if (session?.status === "finalized") {
+      throw appError(
+        "CONFLICT",
+        "This trip is finished. Start it again before recording boarding.",
+      );
+    }
+    if (!session) {
+      const tripId = await ctx.db.insert("transportTrips", {
+        organizationId: school.organizationId,
+        schoolId: school._id,
+        routeId: route._id,
+        date,
+        direction,
+        status: "open",
+        recordedByUserId: context.access.userId,
+        createdAt: now,
+        updatedAt: now,
+      });
+      session = await ctx.db.get(tripId);
+    }
+    if (!session) {
+      throw appError("CONFLICT", "The trip could not be opened.");
+    }
+
+    const existing = await ctx.db
+      .query("transportBoardings")
+      .withIndex("by_trip", (q) => q.eq("tripId", session._id))
+      .collect();
+    const latest = existing
+      .filter((row) => row.assignmentId === assignment._id)
+      .sort((a, b) => b.recordedAt - a.recordedAt)[0];
+    if (latest?.status === status) {
+      return { boardingId: latest._id, status, deduped: true as const };
+    }
+
+    // Fall back to the last reported vehicle position, so an event recorded
+    // without a fresh GPS fix still says where the student got on or off.
+    let latitude = args.latitude;
+    let longitude = args.longitude;
+    if (latitude === undefined || longitude === undefined) {
+      const last = await ctx.db
+        .query("transportVehicleLocations")
+        .withIndex("by_vehicle", (q) => q.eq("vehicleId", vehicle._id))
+        .order("desc")
+        .take(1);
+      latitude = latitude ?? last[0]?.latitude;
+      longitude = longitude ?? last[0]?.longitude;
+    }
+    const boardingId = await ctx.db.insert("transportBoardings", {
+      organizationId: school.organizationId,
+      schoolId: school._id,
+      tripId: session._id,
+      routeId: route._id,
+      assignmentId: assignment._id,
+      studentId: assignment.studentId,
+      stopId: assignment.stopId,
+      status,
+      ...(latitude !== undefined ? { latitude } : {}),
+      ...(longitude !== undefined ? { longitude } : {}),
+      source: "driver",
+      recordedByUserId: context.access.userId,
+      recordedAt: now,
+      createdAt: now,
+    });
+    await ctx.db.patch(session._id, {
+      recordedByUserId: context.access.userId,
+      updatedAt: now,
+    });
+    await auditSchool(ctx, context, {
+      action: "transport.boarding_recorded",
+      resourceType: "transport_trip",
+      resourceId: session._id,
+      metadata: {
+        routeId: route._id,
+        studentId: assignment.studentId,
+        status,
+        date,
+        direction,
+        source: "driver",
+      },
+    });
+    return { boardingId, status, deduped: false as const };
   },
 });

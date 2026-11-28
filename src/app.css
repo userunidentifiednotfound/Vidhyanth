@@ -469,12 +469,32 @@
   padding: 0 0.4rem;
 }
 
-.sidebar-close {
+/* The school's own logo sits beside the product wordmark in the sidebar. */
+.app-sidebar .wordmark {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.wordmark-logo {
+  width: auto;
+  max-width: 4.5rem;
+  height: 2.1rem;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+/* The drawer close/open controls belong to the narrow shell only. These must
+   outrank `.icon-button`'s `display: inline-flex` further down the file, or the
+   desktop shell shows a hamburger with no drawer behind it. */
+.app-frame .sidebar-close {
   display: none;
 }
 
 .app-workspace {
   display: grid;
+  min-width: 0;
   gap: 0.25rem;
   padding: 0.9rem 1rem;
   border: 1px solid var(--color-border);
@@ -492,6 +512,7 @@
 }
 
 .app-workspace-name {
+  overflow-wrap: anywhere;
   font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -505,6 +526,7 @@
 
 .app-nav {
   display: grid;
+  min-width: 0;
   gap: 0.22rem;
 }
 
@@ -520,6 +542,7 @@
 
 .app-nav a {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 0.7rem;
   padding: 0.62rem 0.85rem;
@@ -563,6 +586,7 @@
 
 .app-nav-icon {
   display: inline-flex;
+  flex: 0 0 auto;
   width: 1.05rem;
   height: 1.05rem;
   color: currentColor;
@@ -600,6 +624,7 @@
 }
 
 .app-user-copy {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -668,7 +693,14 @@
   gap: 0.8rem;
 }
 
-.sidebar-toggle {
+.app-frame .sidebar-toggle {
+  display: none;
+}
+
+/* The mobile backdrop is rendered only while the drawer is open. It must never
+   become a grid item in the desktop shell, where it would push the sidebar
+   into the content column and stack the main area underneath it. */
+.app-backdrop {
   display: none;
 }
 
@@ -876,6 +908,117 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(1rem, 2vw, 1.5rem);
+}
+
+/* Side-by-side panels on finance and settings pages. This class had no rules,
+   so its panels stacked at every width. */
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: clamp(1rem, 2vw, 1.5rem);
+}
+
+/* Key/value summary used by the payment gateway and quotation pages. */
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1px;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-border);
+}
+
+.detail-grid > div {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  background-color: var(--color-white);
+}
+
+.detail-grid dt {
+  color: var(--color-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.detail-grid dd {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Live route map used by the transport driver workspace. */
+.transport-map {
+  position: relative;
+  z-index: 0;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: #F1E9DC;
+}
+
+.transport-map .leaflet-container {
+  font: inherit;
+  background: #F1E9DC;
+}
+
+.bus-marker {
+  display: grid;
+  place-items: center;
+}
+
+.bus-marker-dot {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--color-white);
+  border-radius: 50%;
+  background-color: var(--color-orange);
+  box-shadow: 0 0 0 6px rgba(255, 97, 21, 0.22);
+}
+
+/* Compact label/value rows used by breakdown panels. */
+.stat-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stat-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.88rem;
+}
+
+.stat-list li:first-child {
+  padding-top: 0;
+}
+
+.stat-list li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.stat-list li > span:last-child {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.stat-list code {
+  font-size: 0.8rem;
 }
 
 .panel {
@@ -2005,11 +2148,24 @@
   color: #4E7A52;
 }
 
+/* Modifier aliases used by the finance and gateway screens. */
+.status-pill--success {
+  background-color: #E8F5ED;
+  color: #4E7A52;
+}
+
+.status-pill--muted {
+  background-color: #F5F5F5;
+  color: var(--color-muted);
+}
+
 /* Platform console — overview and queue primitives */
 
 .metric-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+  /* Flex rather than auto-fit grid so a part-filled last row stretches to the
+     full width instead of leaving an empty cell of border colour. */
+  display: flex;
+  flex-wrap: wrap;
   gap: 1px;
   background-color: var(--color-border);
   border: 1px solid var(--color-border);
@@ -2020,6 +2176,8 @@
 
 .metric-card {
   display: grid;
+  flex: 1 1 13.5rem;
+  min-width: 0;
   gap: 0.3rem;
   padding: 1.15rem 1.25rem 1.25rem;
   background-color: var(--color-white);
@@ -2182,8 +2340,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .metric-grid {
-    grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  .metric-card {
+    flex-basis: 10.5rem;
   }
 
   .pipeline-bar {
@@ -2378,6 +2536,9 @@
     position: fixed;
     inset: 0 auto 0 0;
     width: min(19rem, 86vw);
+    max-width: 100vw;
+    max-height: 100%;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
     transform: translateX(-102%);
     transition: transform var(--dur-med) var(--ease);
     box-shadow: var(--shadow-clay-lg);
@@ -2387,20 +2548,24 @@
     transform: translateX(0);
   }
 
-  .sidebar-close {
-    display: inline-flex;
-  }
-
-  .sidebar-toggle {
+  .app-frame .sidebar-close,
+  .app-frame .sidebar-toggle {
     display: inline-flex;
   }
 
   .app-backdrop {
+    display: block;
     position: fixed;
     inset: 0;
     z-index: 35;
     border: 0;
     background-color: rgba(36, 36, 36, 0.42);
+  }
+
+  /* Stop the page behind the drawer from scrolling while it is open. */
+  html:has(.app-backdrop),
+  body:has(.app-backdrop) {
+    overflow: hidden;
   }
 
   .app-content {
@@ -2820,6 +2985,65 @@
   font-size: 1.02rem;
 }
 
+.role-card-head {
+  display: grid;
+  gap: 0;
+  margin-bottom: 1rem;
+}
+
+.role-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.role-card-title .chip {
+  flex: 0 0 auto;
+}
+
+.role-card .meta-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem 1rem;
+}
+
+.role-card .muted-small {
+  margin-top: 0.9rem;
+}
+
+/* Authority summary: copy on the left, the caller's roles on the right. */
+.authority-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-bottom: 1.25rem;
+}
+
+.authority-copy {
+  flex: 1 1 22rem;
+  min-width: 0;
+}
+
+.authority-panel .muted-small {
+  margin-top: 0.75rem;
+}
+
+.authority-roles {
+  display: grid;
+  justify-items: start;
+  gap: 0.45rem;
+}
+
+.authority-roles .meta-label {
+  color: var(--color-muted);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
 .rule-list {
   display: grid;
   gap: 0.65rem;
@@ -3002,8 +3226,8 @@
   outline-offset: 2px;
 }
 
-.metric-grid--compact {
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+.metric-grid--compact .metric-card {
+  flex-basis: 11rem;
 }
 
 .staff-table td {
@@ -3428,5 +3652,706 @@
 @media (prefers-reduced-motion: reduce) {
   .tab-btn {
     transition: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Student ID cards                                                           */
+/* -------------------------------------------------------------------------- */
+
+.id-card-sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr));
+  gap: 1rem;
+}
+
+.id-card-pair {
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+  padding: 1rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: #fffdf8;
+}
+
+/* Card shell — Vidhyanth porcelain stock, school accent, orange brand line. */
+
+.id-card {
+  --card-accent: #0f766e;
+  --card-secondary: #f59e0b;
+  --vd-orange: var(--color-orange);
+  --vd-ink: var(--color-ink);
+  --vd-cream: var(--color-cream);
+  --vd-peach: var(--color-peach);
+  --card-tint: color-mix(in srgb, var(--card-accent) 14%, var(--vd-cream));
+  --card-wash: color-mix(in srgb, var(--card-accent) 6%, var(--vd-cream));
+  --card-deep: color-mix(in srgb, var(--card-accent) 72%, var(--vd-ink));
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  border-radius: 3.4mm;
+  background: linear-gradient(158deg, #ffffff 0%, var(--color-porcelain) 100%);
+  color: var(--vd-ink);
+  box-shadow:
+    0 0 0 0.3mm color-mix(in srgb, var(--vd-orange) 16%, #e2dbd0),
+    0 2.6mm 5mm -2.8mm rgba(72, 58, 42, 0.45);
+  font-size: 8pt;
+  line-height: 1.32;
+}
+
+/* Peach corner glow, a soft orange guilloche and an ink footline. */
+.id-card::before {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(
+      circle at 94% 4%,
+      color-mix(in srgb, var(--vd-peach) 85%, transparent) 0,
+      transparent 46%
+    ),
+    radial-gradient(
+      circle at 4% 100%,
+      color-mix(in srgb, var(--vd-orange) 10%, transparent) 0,
+      transparent 42%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--vd-orange) 4%, transparent) 0 0.24mm,
+      transparent 0.24mm 2.9mm
+    );
+  content: "";
+  pointer-events: none;
+}
+
+.id-card--landscape {
+  width: 85.6mm;
+  height: 54mm;
+}
+
+.id-card--portrait {
+  width: 54mm;
+  height: 85.6mm;
+}
+
+.id-card-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2.4mm;
+  padding: 4mm;
+}
+
+.id-card-head {
+  display: flex;
+  align-items: center;
+  gap: 2mm;
+  min-width: 0;
+}
+
+.id-card-head-text {
+  display: grid;
+  min-width: 0;
+  gap: 0.5mm;
+}
+
+.id-card-logo {
+  height: 7.5mm;
+  width: auto;
+  max-width: 16mm;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+
+.id-card-logo--mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 7.5mm;
+  height: 7.5mm;
+  border-radius: 1.8mm;
+  background: linear-gradient(
+    150deg,
+    var(--vd-orange),
+    color-mix(in srgb, var(--vd-orange) 62%, var(--card-accent))
+  );
+  color: #ffffff;
+  font-size: 6pt;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: inset 0 0.35mm 0 rgba(255, 255, 255, 0.35);
+}
+
+.id-card-school {
+  overflow: hidden;
+  color: var(--vd-ink);
+  font-size: 6.6pt;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.id-card-tagline {
+  color: color-mix(in srgb, var(--vd-orange) 82%, var(--vd-ink));
+  font-size: 5.2pt;
+  font-weight: 700;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+}
+
+.id-card-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  gap: 3mm;
+}
+
+.id-card-photo {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 17mm;
+  height: 21mm;
+  overflow: hidden;
+  border-radius: 1.8mm;
+  background: var(--card-tint);
+  box-shadow:
+    0 0 0 0.55mm #ffffff,
+    0 0 0 1mm color-mix(in srgb, var(--vd-orange) 30%, var(--card-tint));
+}
+
+.id-card-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.id-card-photo-fallback {
+  color: var(--card-deep);
+  font-size: 11pt;
+  font-weight: 700;
+}
+
+.id-card-info {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  min-width: 0;
+  gap: 1.2mm;
+}
+
+.id-card-name {
+  font-size: 11.5pt;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.06;
+  overflow-wrap: anywhere;
+}
+
+.id-card-class {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  padding: 0.55mm 2.1mm;
+  border-radius: 999px;
+  background: var(--vd-peach);
+  color: color-mix(in srgb, var(--vd-ink) 78%, var(--card-accent));
+  font-size: 6.2pt;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.id-card-id {
+  color: color-mix(in srgb, var(--vd-ink) 45%, #ffffff);
+  font-size: 6.2pt;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.id-card-stripe {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0 0;
+  height: 2mm;
+  background: linear-gradient(
+    90deg,
+    var(--vd-orange) 0%,
+    color-mix(in srgb, var(--vd-orange) 45%, var(--card-accent)) 100%
+  );
+}
+
+/* Back side ---------------------------------------------------------------- */
+
+.id-card-inner--back {
+  gap: 2mm;
+}
+
+.id-card-mark {
+  color: var(--vd-ink);
+  font-size: 10pt;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.id-card-mark-dot {
+  color: var(--vd-orange);
+}
+
+.id-card-serial {
+  margin-left: auto;
+  color: color-mix(in srgb, var(--vd-ink) 45%, #ffffff);
+  font-size: 5.8pt;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.id-card-facts {
+  display: grid;
+  gap: 1.6mm;
+  margin: 0;
+  padding: 2.3mm 2.5mm;
+  border-radius: 2.2mm;
+  background: var(--vd-cream);
+  box-shadow: inset 0 0 0 0.25mm color-mix(in srgb, var(--vd-peach) 75%, #ffffff);
+}
+
+.id-card-facts dt {
+  color: color-mix(in srgb, var(--vd-orange) 72%, var(--vd-ink));
+  font-size: 5.4pt;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.id-card-facts dd {
+  margin: 0.2mm 0 0;
+  color: var(--vd-ink);
+  font-size: 7pt;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+
+.id-card-sign {
+  display: grid;
+  gap: 1mm;
+  margin-top: auto;
+}
+
+.id-card-sign-line {
+  display: block;
+  width: 24mm;
+  height: 0.25mm;
+  background: color-mix(in srgb, var(--vd-ink) 22%, #ffffff);
+}
+
+.id-card-sign span:last-child {
+  color: color-mix(in srgb, var(--vd-ink) 45%, #ffffff);
+  font-size: 5pt;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.id-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8mm 1.6mm;
+  padding-top: 1.4mm;
+  border-top: 0.2mm solid var(--vd-peach);
+  color: color-mix(in srgb, var(--vd-ink) 55%, #ffffff);
+  font-size: 5.6pt;
+}
+
+.id-card-foot-dot {
+  width: 0.8mm;
+  height: 0.8mm;
+  border-radius: 50%;
+  background: var(--vd-orange);
+}
+
+/* Template 1 — Landscape, heritage ----------------------------------------- */
+
+.id-card--landscape-classic {
+  background:
+    linear-gradient(112deg, #ffffff 0 58%, var(--card-wash) 58% 100%),
+    var(--color-porcelain);
+}
+
+.id-card--landscape-classic::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2.8mm;
+  background: linear-gradient(
+    180deg,
+    var(--vd-orange) 0%,
+    var(--card-accent) 100%
+  );
+  content: "";
+}
+
+.id-card--landscape-classic .id-card-inner {
+  padding-left: 6.6mm;
+}
+
+.id-card--landscape-classic .id-card-photo {
+  width: 18mm;
+  height: 22mm;
+}
+
+.id-card--landscape-classic .id-card-stripe {
+  display: none;
+}
+
+/* Template 2 — Landscape, vibrant ------------------------------------------ */
+
+.id-card--landscape-banner .id-card-head {
+  margin: -4mm -4mm 0;
+  padding: 2.8mm 4mm 2.6mm;
+  border-bottom: 0.7mm solid var(--vd-orange);
+  background: linear-gradient(
+    100deg,
+    #2b2926 0%,
+    color-mix(in srgb, var(--vd-ink) 86%, var(--card-accent)) 100%
+  );
+}
+
+.id-card--landscape-banner .id-card-school {
+  color: #ffffff;
+}
+
+.id-card--landscape-banner .id-card-tagline {
+  color: color-mix(in srgb, var(--vd-orange) 55%, #ffffff);
+}
+
+.id-card--landscape-banner .id-card-logo {
+  height: 8mm;
+  max-width: 17mm;
+  padding: 0.7mm;
+  border-radius: 1.4mm;
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.id-card--landscape-banner .id-card-logo--mark {
+  padding: 0;
+  background: var(--vd-orange);
+  color: #ffffff;
+}
+
+.id-card--landscape-banner {
+  background-image:
+    radial-gradient(
+      circle at 99% 108%,
+      color-mix(in srgb, var(--vd-peach) 92%, transparent) 0 13mm,
+      transparent 13.4mm
+    ),
+    linear-gradient(158deg, #ffffff 0%, var(--color-porcelain) 100%);
+}
+
+.id-card--landscape-banner .id-card-photo {
+  width: 17mm;
+  height: 17mm;
+  border-radius: 50%;
+}
+
+.id-card--landscape-banner .id-card-stripe {
+  display: none;
+}
+
+.id-card--landscape-banner.id-card--back .id-card-head {
+  margin: 0;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+
+/* Template 3 — Portrait, formal -------------------------------------------- */
+
+.id-card--portrait-classic {
+  background: linear-gradient(
+    180deg,
+    var(--vd-cream) 0%,
+    #ffffff 56%,
+    var(--color-porcelain) 100%
+  );
+}
+
+.id-card--portrait-classic .id-card-head {
+  margin: -4mm -4mm 0;
+  padding: 4mm 4mm 3.2mm;
+  flex-direction: column;
+  gap: 1.7mm;
+  border-bottom: 0.4mm solid color-mix(in srgb, var(--vd-peach) 90%, #ffffff);
+}
+
+.id-card--portrait-classic .id-card-head-text {
+  justify-items: center;
+}
+
+.id-card--portrait-classic .id-card-logo {
+  height: 9.5mm;
+  max-width: 22mm;
+}
+
+.id-card--portrait-classic::after {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 2.4mm;
+  background: linear-gradient(
+    90deg,
+    var(--vd-orange) 0%,
+    color-mix(in srgb, var(--vd-orange) 45%, var(--card-accent)) 100%
+  );
+  content: "";
+}
+
+.id-card--portrait-classic .id-card-main {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.6mm;
+  text-align: center;
+}
+
+.id-card--portrait-classic .id-card-photo {
+  width: 26mm;
+  height: 30mm;
+  border-radius: 2.2mm;
+}
+
+.id-card--portrait-classic .id-card-info {
+  justify-items: center;
+}
+
+.id-card--portrait-classic .id-card-stripe {
+  display: none;
+}
+
+.id-card--portrait-classic.id-card--back .id-card-head {
+  margin: 0;
+  padding: 0 0 2mm;
+  flex-direction: row;
+  align-items: center;
+  border-bottom: 0;
+}
+
+/* Template 4 — Portrait, badge --------------------------------------------- */
+
+.id-card--portrait-badge::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4.2mm;
+  background: linear-gradient(
+    180deg,
+    var(--vd-orange) 0 13mm,
+    var(--vd-ink) 13mm 100%
+  );
+  content: "";
+}
+
+.id-card--portrait-badge .id-card-inner {
+  padding-left: 7.8mm;
+}
+
+.id-card--portrait-badge .id-card-head {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.id-card--portrait-badge .id-card-main {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.6mm;
+  text-align: center;
+}
+
+.id-card--portrait-badge .id-card-photo {
+  width: 25mm;
+  height: 25mm;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 0.7mm #ffffff,
+    0 0 0 1.4mm color-mix(in srgb, var(--vd-orange) 35%, var(--card-tint));
+}
+
+.id-card--portrait-badge .id-card-info {
+  justify-items: center;
+}
+
+.id-card--portrait-badge .id-card-stripe {
+  display: none;
+}
+
+
+/* Batch controls ----------------------------------------------------------- */
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.85rem;
+}
+
+.template-row {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 1rem;
+}
+
+.template-row .meta-label {
+  color: var(--color-muted);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.template-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.template-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: #fffdf8;
+  color: var(--color-ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.template-option.is-active {
+  border-color: var(--color-orange);
+  background: var(--color-cream);
+}
+
+.template-swatch {
+  width: 1.45rem;
+  height: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.2rem;
+  background: linear-gradient(180deg, var(--color-peach) 0 42%, #ffffff 42% 100%);
+}
+
+.template-swatch--portrait {
+  width: 1rem;
+  height: 1.45rem;
+}
+
+.card-batch-summary {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 0.9rem;
+}
+
+/* Student photo panel ------------------------------------------------------ */
+
+.student-photo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 8.5rem;
+  height: 10.5rem;
+  overflow: hidden;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-cream);
+  color: var(--color-muted);
+  font-size: 1.7rem;
+  font-weight: 700;
+}
+
+.student-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Printing: only the card sheet is sent to the printer. ------------------- */
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  html,
+  body {
+    background: #ffffff;
+    overflow: visible;
+  }
+
+  .app-sidebar,
+  .app-topbar,
+  .app-backdrop,
+  .no-print {
+    display: none !important;
+  }
+
+  .app-frame {
+    display: block;
+  }
+
+  .app-main {
+    display: block;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .app-content {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .id-card-sheet {
+    display: grid;
+    justify-content: start;
+    gap: 3mm;
+  }
+
+  .id-card-sheet--landscape {
+    grid-template-columns: repeat(auto-fill, 85.6mm);
+  }
+
+  .id-card-sheet--portrait {
+    grid-template-columns: repeat(auto-fill, 54mm);
+  }
+
+  .id-card-pair {
+    justify-items: start;
+    gap: 2mm;
+    padding: 0;
+    border: 0;
+    background: none;
+    break-inside: avoid;
+  }
+
+  .id-card {
+    box-shadow:
+      0 0 0 0.2mm #c9c3b9;
+    break-inside: avoid;
+  }
+
+  .id-card,
+  .id-card * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

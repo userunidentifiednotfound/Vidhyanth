@@ -253,6 +253,24 @@ export function oneOf<T extends string>(
   return value as T;
 }
 
+/**
+ * Calendar date (YYYY-MM-DD) for an instant in the school's IANA timezone.
+ * Transport trips are keyed by this local date, so a 06:00 IST boarding and the
+ * office's own trip list agree even when UTC has not rolled over yet.
+ */
+export function localDate(instant: number, timeZone: string | undefined): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: timeZone || "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(instant));
+  } catch {
+    return new Date(instant).toISOString().slice(0, 10);
+  }
+}
+
 export function timezone(value: string): string {
   const cleaned = text(value, "Timezone", 2, 64);
   try {

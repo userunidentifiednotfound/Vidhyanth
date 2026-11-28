@@ -84,6 +84,13 @@ function Icon({ name }: { name: string }) {
         <path d="M16 3.13a4 4 0 0 1 0 7.75" />
       </svg>
     ),
+    print: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 9V3h12v6" />
+        <rect x="3" y="9" width="18" height="8" rx="2" />
+        <path d="M6 17h12v4H6z" />
+      </svg>
+    ),
   };
   return icons[name] ?? null;
 }
@@ -201,6 +208,12 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
         permission: "organization.read",
       },
       {
+        to: "/app/platform/print-requests",
+        label: "ID card printing",
+        icon: "print",
+        permission: "platform.print.manage",
+      },
+      {
         to: "/app/platform/health",
         label: "Platform Health",
         icon: "health",
@@ -246,6 +259,18 @@ export default function PlatformShell() {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [sidebarOpen]);
+
+  // The drawer is a narrow-viewport overlay. Close it when the window grows
+  // past the breakpoint, or the desktop shell keeps rendering it open.
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 961px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setSidebarOpen(false);
+    };
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   useEffect(() => {
     accountMenuRef.current?.removeAttribute("open");

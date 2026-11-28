@@ -76,42 +76,52 @@ export default function OnlinePayments() {
             entries stay in the Payments ledger.
           </p>
         </div>
-        <span className="status-pill">
-          {result.gateway.status === "active"
-            ? "Gateway active"
-            : result.gateway.configured
-              ? "Gateway inactive"
-              : "Gateway not configured"}
-        </span>
+        <div className="page-head-actions">
+          <span
+            className={`status-pill ${
+              result.gateway.status === "active"
+                ? "status-pill--success"
+                : "status-pill--muted"
+            }`}
+          >
+            {result.gateway.status === "active"
+              ? "Gateway active"
+              : result.gateway.configured
+                ? "Gateway inactive"
+                : "Gateway not configured"}
+          </span>
+        </div>
       </header>
 
-      <section
-        className="panel"
-        aria-label="Totals"
-        style={{ marginBottom: "1.5rem" }}
-      >
-        <div className="detail-grid">
-          <div>
-            <dt>Online collected</dt>
-            <dd>{formatMinor(result.totals.collectedMinor, result.currency)}</dd>
-          </div>
-          <div>
-            <dt>Successful payments</dt>
-            <dd>{result.totals.paymentCount}</dd>
-          </div>
-          <div>
-            <dt>Pending / failed orders</dt>
-            <dd>
-              {result.totals.pendingCount} / {result.totals.failedCount}
-            </dd>
-          </div>
-          <div>
-            <dt>Refunds (approved)</dt>
-            <dd>
-              {result.totals.refundCount} ·{" "}
-              {formatMinor(result.totals.refundedMinor, result.currency)}
-            </dd>
-          </div>
+      <section className="metric-grid" aria-label="Totals">
+        <div className="metric-card">
+          <span className="metric-label">Online collected</span>
+          <span className="metric-value">
+            {formatMinor(result.totals.collectedMinor, result.currency)}
+          </span>
+          <span className="metric-note">settled in this period</span>
+        </div>
+        <div className="metric-card">
+          <span className="metric-label">Successful payments</span>
+          <span className="metric-value">{result.totals.paymentCount}</span>
+          <span className="metric-note">matching these filters</span>
+        </div>
+        <div className="metric-card">
+          <span className="metric-label">Pending / failed</span>
+          <span className="metric-value">
+            {result.totals.pendingCount} / {result.totals.failedCount}
+          </span>
+          <span className="metric-note">checkout orders</span>
+        </div>
+        <div className="metric-card">
+          <span className="metric-label">Refunds (approved)</span>
+          <span className="metric-value">
+            {formatMinor(result.totals.refundedMinor, result.currency)}
+          </span>
+          <span className="metric-note">
+            {result.totals.refundCount} refund
+            {result.totals.refundCount === 1 ? "" : "s"}
+          </span>
         </div>
       </section>
 

@@ -21,11 +21,15 @@ export default function Overview() {
     !permissions.includes("student.read") &&
     !permissions.includes("finance.read") &&
     !permissions.includes("exam.read");
-  const portalHome = permissions.includes("portal.parent.read")
-    ? "/app/parent"
-    : permissions.includes("portal.student.read")
-      ? "/app/student"
-      : null;
+  const portalHome = permissions.includes("portal.library.read")
+    ? "/app/portals/librarian"
+    : permissions.includes("portal.driver.read")
+      ? "/app/portals/driver"
+      : permissions.includes("portal.parent.read")
+        ? "/app/parent"
+        : permissions.includes("portal.student.read")
+          ? "/app/student"
+          : null;
 
   return (
     <>

@@ -473,6 +473,29 @@ export const PERMISSIONS = {
     description:
       "Manage routes, stops, vehicles, personnel assignments, trips and maintenance.",
   },
+  "transport.track": {
+    resource: "transport",
+    action: "track",
+    description:
+      "Read live vehicle positions and publish the location of a vehicle you operate.",
+  },
+  "transport.boarding.record": {
+    resource: "transport",
+    action: "boarding.record",
+    description:
+      "Record students boarding or leaving a vehicle on the trips you operate.",
+  },
+  "portal.library.read": {
+    resource: "portal",
+    action: "library.read",
+    description: "Access the librarian workspace for catalogue and inventory.",
+  },
+  "portal.driver.read": {
+    resource: "portal",
+    action: "driver.read",
+    description:
+      "Access the transport driver workspace for the routes assigned to you.",
+  },
   "hr.read": {
     resource: "hr",
     action: "read",
@@ -589,6 +612,12 @@ export const PERMISSIONS = {
     description:
       "Review quotation requests, prepare commercial quotations and convert accepted ones into invoices.",
   },
+  "platform.print.manage": {
+    resource: "platform",
+    action: "print.manage",
+    description:
+      "Review school ID card print requests, track production and mark them shipped.",
+  },
 } as const;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -677,6 +706,7 @@ export const ROLE_DEFINITIONS = {
       "timetable.publish",
       "timetable.archive",
       "platform.support.access",
+      "platform.print.manage",
     ],
   },
   platform_operations: {
@@ -699,6 +729,7 @@ export const ROLE_DEFINITIONS = {
       "user.read",
       "membership.read",
       "audit.read",
+      "platform.print.manage",
     ],
   },
   customer_success: {
@@ -1151,6 +1182,35 @@ export const ROLE_DEFINITIONS = {
       "admissions.review",
       "student.read",
       "enrollment.read",
+    ],
+  },
+  librarian: {
+    key: "librarian",
+    name: "Librarian",
+    scope: "school",
+    description:
+      "Runs the library: catalogue titles, physical copies, circulation and fines.",
+    rank: 20,
+    permissions: [
+      ...ACCOUNT_PERMISSIONS,
+      "portal.library.read",
+      "library.read",
+      "library.circulate",
+      "library.manage",
+    ],
+  },
+  transport_driver: {
+    key: "transport_driver",
+    name: "Transport Driver",
+    scope: "school",
+    description:
+      "Operates the bus route assigned to them and records boarding, drop-off and live location.",
+    rank: 12,
+    permissions: [
+      ...ACCOUNT_PERMISSIONS,
+      "portal.driver.read",
+      "transport.track",
+      "transport.boarding.record",
     ],
   },
   auditor: {

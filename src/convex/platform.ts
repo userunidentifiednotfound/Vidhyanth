@@ -2325,12 +2325,19 @@ export const pendingActions = query({
       (ticket) => ticket.status === "open" || ticket.status === "in_progress",
     ).length;
 
+    // Schools raise ID card print requests that platform staff produce and ship.
+    const printRequests = await ctx.db
+      .query("idCardPrintRequests")
+      .withIndex("by_status", (q) => q.eq("status", "pending"))
+      .collect();
+
     return {
       userId: access.userId,
       pendingInvitations,
       newLeads,
       openTickets,
-      total: pendingInvitations + newLeads + openTickets,
+      pendingPrintRequests: printRequests.length,
+      total: pendingInvitations + newLeads + openTickets + printRequests.length,
     };
   },
 });

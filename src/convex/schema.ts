@@ -1014,6 +1014,7 @@ const schema = defineSchema(
       middleName: v.optional(v.string()),
       lastName: v.string(),
       preferredName: v.optional(v.string()),
+      photoStorageId: v.optional(v.id("_storage")),
       dateOfBirth: v.optional(v.number()),
       gender: v.optional(v.string()),
       primaryLanguage: v.optional(v.string()),
@@ -1086,6 +1087,25 @@ const schema = defineSchema(
       .index("by_section", ["sectionId"])
       .index("by_school_year", ["schoolId", "academicYearId"])
       .index("by_student_year", ["studentId", "academicYearId"]),
+
+    /** Print jobs a school raises for ID cards; the platform prints and ships. */
+    idCardPrintRequests: defineTable({
+      organizationId: v.id("organizations"),
+      schoolId: v.id("schools"),
+      template: v.string(),
+      orientation: v.string(),
+      studentIds: v.array(v.id("students")),
+      studentCount: v.number(),
+      notes: v.optional(v.string()),
+      status: v.string(),
+      statusNote: v.optional(v.string()),
+      requestedByUserId: v.id("users"),
+      updatedByUserId: v.optional(v.id("users")),
+      createdAt: v.number(),
+      updatedAt: v.number(),
+    })
+      .index("by_school", ["schoolId"])
+      .index("by_status", ["status"]),
 
     idSequences: defineTable({
       organizationId: v.id("organizations"),
@@ -2292,6 +2312,9 @@ const schema = defineSchema(
       pickupTimeMinutes: v.optional(v.number()),
       dropTimeMinutes: v.optional(v.number()),
       address: v.optional(v.string()),
+      /** Optional map coordinates, used by the driver live map. */
+      latitude: v.optional(v.number()),
+      longitude: v.optional(v.number()),
       createdAt: v.number(),
       updatedAt: v.number(),
     }).index("by_route", ["routeId"]),
@@ -2406,6 +2429,83 @@ const schema = defineSchema(
     })
       .index("by_vehicle", ["vehicleId"])
       .index("by_school", ["schoolId"]),
+
+    /* ---------------------------------------------------------------------- */
+    /* Phase 17 — live transport tracking, boarding events and eSSL devices    */
+    /* ---------------------------------------------------------------------- */
+
+    /** One reported GPS position for a vehicle, newest last. */
+    transportVehicleLocations: defineTable({
+      organizationId: v.id("organizations"),
+      schoolId: v.id("schools"),
+      vehicleId: v.id("transportVehicles"),
+      latitude: v.number(),
+      longitude: v.number(),
+      accuracyMeters: v.optional(v.number()),
+      /** driver = phone app, device = vehicle GPS or eSSL terminal. */
+      source: v.union(v.literal("driver"), v.literal("device")),
+      recordedByUserId: v.optional(v.id("users")),
+      recordedAt: v.number(),
+      createdAt: v.number(),
+    })
+      .index("by_school", ["schoolId"])
+      .index("by_vehicle", ["vehicleId", "recordedAt"]),
+
+    /**
+     * Board / drop-off events for one student on one trip. Append-only: the
+     * latest event per student is what the driver screen shows, and the full
+     * history says where and when the student got on or off.
+     */
+    transportBoardings: defineTable({
+      organizationId: v.id("organizations"),
+      schoolId: v.id("schools"),
+      tripId: v.id("transportTrips"),
+      routeId: v.id("transportRoutes"),
+      assignmentId: v.id("transportStudentAssignments"),
+      studentId: v.id("students"),
+      stopId: v.optional(v.id("transportStops")),
+      status: v.union(v.literal("boarded"), v.literal("dropped")),
+      latitude: v.optional(v.number()),
+      longitude: v.optional(v.number()),
+      source: v.union(
+        v.literal("essl"),
+        v.literal("driver"),
+        v.literal("attendant"),
+      ),
+      deviceId: v.optional(v.id("transportEsslDevices")),
+      /** Device punch reference, so a retried push is never counted twice. */
+      externalRef: v.optional(v.string()),
+      recordedByUserId: v.optional(v.id("users")),
+      recordedAt: v.number(),
+      createdAt: v.number(),
+    })
+      .index("by_school", ["schoolId"])
+      .index("by_trip", ["tripId"])
+      .index("by_student", ["studentId"]),
+
+    /**
+     * eSSL biometric terminal mounted in a vehicle. Only a hash of the ingest
+     * token is stored, so a database copy cannot be used to push punches.
+     */
+    transportEsslDevices: defineTable({
+      organizationId: v.id("organizations"),
+      schoolId: v.id("schools"),
+      serial: v.string(),
+      label: v.string(),
+      vehicleId: v.optional(v.id("transportVehicles")),
+      routeId: v.optional(v.id("transportRoutes")),
+      status: v.union(v.literal("active"), v.literal("disabled")),
+      tokenHash: v.string(),
+      tokenHint: v.string(),
+      lastSeenAt: v.optional(v.number()),
+      lastPunchAt: v.optional(v.number()),
+      createdByUserId: v.id("users"),
+      createdAt: v.number(),
+      updatedAt: v.number(),
+    })
+      .index("by_school", ["schoolId"])
+      .index("by_serial", ["schoolId", "serial"])
+      .index("by_token_hash", ["tokenHash"]),
 
     /* ---------------------------------------------------------------------- */
     /* Phase 11 — HR and specialist school operations                         */

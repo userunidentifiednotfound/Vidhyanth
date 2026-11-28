@@ -65,35 +65,39 @@ export default function Roles() {
         </div>
       </header>
 
-      <section className="panel" aria-labelledby="authority-title">
-        <div className="panel-head">
-          <div>
-            <h2 className="panel-title" id="authority-title">
-              Your authority here
-            </h2>
-            <p className="panel-sub">
-              Resolved from your active membership for this school on the server.
-            </p>
+      <section
+        className="panel authority-panel"
+        aria-labelledby="authority-title"
+      >
+        <div className="authority-copy">
+          <h2 className="panel-title" id="authority-title">
+            Your authority here
+          </h2>
+          <p className="panel-sub">
+            Resolved from your active membership for this school on the server.
+          </p>
+          <p className="muted-small">
+            Your role grants {access.permissions.length} permission
+            {access.permissions.length === 1 ? "" : "s"} in this context.
+            {data.canAssignRoles
+              ? " You can assign roles that rank strictly below your own."
+              : " You cannot assign roles in this context."}
+          </p>
+        </div>
+        <div className="authority-roles">
+          <span className="meta-label">Your role</span>
+          <div className="chip-row">
+            {access.roleLabels.length === 0 ? (
+              <span className="chip chip--muted">No recognized role</span>
+            ) : (
+              access.roleLabels.map((label) => (
+                <span className="chip chip--accent" key={label}>
+                  {label}
+                </span>
+              ))
+            )}
           </div>
         </div>
-        <div className="chip-row">
-          {access.roleLabels.length === 0 ? (
-            <span className="chip chip--muted">No recognized role</span>
-          ) : (
-            access.roleLabels.map((label) => (
-              <span className="chip chip--accent" key={label}>
-                {label}
-              </span>
-            ))
-          )}
-        </div>
-        <p className="muted-small" style={{ marginTop: "1rem" }}>
-          Your role grants {access.permissions.length} permission
-          {access.permissions.length === 1 ? "" : "s"} in this context.
-          {data.canAssignRoles
-            ? " You can assign roles that rank strictly below your own."
-            : " You cannot assign roles in this context."}
-        </p>
       </section>
 
       <div className="role-grid">
@@ -106,18 +110,18 @@ export default function Roles() {
               className={`panel role-card${isMine ? " is-mine" : ""}`}
               aria-labelledby={`role-${role.key}`}
             >
-              <div className="panel-head">
-                <div>
+              <div className="role-card-head">
+                <div className="role-card-title">
                   <h2 className="panel-title" id={`role-${role.key}`}>
                     {role.name}
                   </h2>
-                  <p className="panel-sub">{role.description}</p>
+                  <span className="chip chip--muted">
+                    {role.scope === "organization"
+                      ? "Organization"
+                      : "School"}
+                  </span>
                 </div>
-                <span className="chip chip--muted">
-                  {role.scope === "organization"
-                    ? "Organization"
-                    : "School"}
-                </span>
+                <p className="panel-sub">{role.description}</p>
               </div>
 
               <dl className="meta-grid">

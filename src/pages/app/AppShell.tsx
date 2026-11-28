@@ -1,4 +1,5 @@
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { useAuth } from "@/hooks/use-auth";
 import {
   workspaceHref,
@@ -513,6 +514,30 @@ const PORTAL_NAV: {
     ],
   },
   {
+    label: "Library desk",
+    permission: "portal.library.read",
+    items: [
+      {
+        to: "/app/portals/librarian",
+        label: "Librarian workspace",
+        icon: "book",
+        end: true,
+      },
+    ],
+  },
+  {
+    label: "Transport duty",
+    permission: "portal.driver.read",
+    items: [
+      {
+        to: "/app/portals/driver",
+        label: "Driver console",
+        icon: "pin",
+        end: true,
+      },
+    ],
+  },
+  {
     label: "Family",
     permission: "portal.parent.read",
     items: [
@@ -693,6 +718,22 @@ export default function AppShell() {
   // platform-scoped membership exists (the server re-checks every request).
   const platformAccess = useQuery(api.platform.myPlatformAccess);
   const canOpenPlatform = platformAccess?.hasPlatformAccess ?? false;
+  // School identity for the active workspace: same public logo route the
+  // sign-in screen uses. Staff who can read the school resolve it for the
+  // selected school; portal-only roles (librarian, driver) resolve it from
+  // their own school-scoped memberships.
+  const schoolBranding = useQuery(api.branding.mySchoolBranding);
+  const brandingByMembership = useQuery(
+    api.branding.brandingForMembership,
+    access?.context.organization &&
+      access.context.school &&
+      access.permissions.includes("school.read")
+      ? {
+          organizationId: access.context.organization.id as Id<"organizations">,
+          schoolId: access.context.school.id as Id<"schools">,
+        }
+      : "skip",
+  );
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -745,6 +786,18 @@ export default function AppShell() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [sidebarOpen]);
 
+  // The drawer is a narrow-viewport overlay. Close it when the window grows
+  // past the breakpoint, or the desktop shell keeps rendering it open.
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 961px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setSidebarOpen(false);
+    };
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
+
   // Close the account menu when the route changes.
   useEffect(() => {
     accountMenuRef.current?.removeAttribute("open");
@@ -774,6 +827,13 @@ export default function AppShell() {
     access.context.school?.name ??
     access.context.organization?.name ??
     "Vidhyanth Platform";
+  const schoolLogoUrl =
+    brandingByMembership?.logoUrl ??
+    (access.context.school
+      ? (schoolBranding?.find(
+          (row) => row.schoolId === access.context.school?.id,
+        )?.logoUrl ?? null)
+      : null);
   const scopeLabel = access.context.school
     ? "School workspace"
     : access.context.organization
@@ -836,9 +896,18 @@ export default function AppShell() {
       >
         <div className="app-sidebar-top">
           <Link className="wordmark" to="/" aria-label="Vidhyanth home">
-            vidhyanth
-            <span className="wordmark-dot" aria-hidden="true">
-              .
+            {schoolLogoUrl ? (
+              <img
+                className="wordmark-logo"
+                src={schoolLogoUrl}
+                alt=""
+              />
+            ) : null}
+            <span>
+              vidhyanth
+              <span className="wordmark-dot" aria-hidden="true">
+                .
+              </span>
             </span>
           </Link>
           <button

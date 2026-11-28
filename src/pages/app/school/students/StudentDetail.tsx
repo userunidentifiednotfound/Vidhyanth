@@ -44,6 +44,12 @@ export default function StudentDetail() {
       : "skip",
   );
   const setStatus = useMutation(api.students.setStudentStatus);
+  const generatePhotoUploadUrl = useMutation(
+    api.students.generateStudentPhotoUploadUrl,
+  );
+  const savePhoto = useMutation(api.students.setStudentPhoto);
+  const removePhoto = useMutation(api.students.removeStudentPhoto);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   if (!can("student.read")) {
     return <PermissionNotice action="view student profiles" />;
@@ -65,6 +71,48 @@ export default function StudentDetail() {
   const student = data.student;
   const currentPlacement = data.enrollments.find((entry) => entry.status === "active");
   const primaryGuardian = data.guardians.find((entry) => entry.isPrimary);
+
+  async function handlePhoto(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !id || !organizationId || !schoolId) return;
+    setPhotoBusy(true);
+    try {
+      const { uploadUrl } = await generatePhotoUploadUrl({
+        organizationId,
+        schoolId,
+        studentId: id,
+      });
+      const response = await fetch(uploadUrl, {
+        method: "POST",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      });
+      if (!response.ok) throw new Error("upload failed");
+      const { storageId } = (await response.json()) as {
+        storageId: Id<"_storage">;
+      };
+      await savePhoto({ organizationId, schoolId, studentId: id, storageId });
+      toast.success("Photo updated.");
+    } catch (error) {
+      toast.error(errorText(error, "The photo was not saved."));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function handleRemovePhoto() {
+    if (!id || !organizationId || !schoolId || photoBusy) return;
+    setPhotoBusy(true);
+    try {
+      await removePhoto({ organizationId, schoolId, studentId: id });
+      toast.success("Photo removed.");
+    } catch (error) {
+      toast.error(errorText(error, "The photo was not removed."));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
 
   async function handleArchive(next: "archived" | "active") {
     if (!id || busy) return;
@@ -305,6 +353,59 @@ export default function StudentDetail() {
                   ))}
                 </ul>
               )}
+            </section>
+
+            <section className="panel">
+              <div className="panel-head">
+                <div>
+                  <h2 className="panel-title">ID card photo</h2>
+                  <p className="panel-sub">
+                    Printed on the student ID card. A square, front-facing photo
+                    at least 600px wide works best.
+                  </p>
+                </div>
+              </div>
+              <div className="student-photo">
+                {student.photoUrl ? (
+                  <img
+                    src={student.photoUrl}
+                    alt={`${student.fullName} ID photo`}
+                  />
+                ) : (
+                  <span aria-hidden="true">
+                    {student.firstName.charAt(0)}
+                    {student.lastName.charAt(0)}
+                  </span>
+                )}
+              </div>
+              {data.can.update ? (
+                <div className="form-actions" style={{ marginTop: "1rem" }}>
+                  <label className="btn btn--secondary btn--sm">
+                    {photoBusy
+                      ? "Uploading…"
+                      : student.photoUrl
+                        ? "Replace photo"
+                        : "Upload photo"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handlePhoto}
+                      disabled={photoBusy}
+                      hidden
+                    />
+                  </label>
+                  {student.photoUrl ? (
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--sm"
+                      onClick={handleRemovePhoto}
+                      disabled={photoBusy}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </section>
           </div>
 

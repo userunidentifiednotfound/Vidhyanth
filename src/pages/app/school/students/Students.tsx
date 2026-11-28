@@ -81,6 +81,12 @@ export default function Students() {
           </p>
         </div>
         <div className="page-head-actions">
+          <Link
+            className="btn btn--secondary btn--sm"
+            to={href("/app/school/students/id-cards")}
+          >
+            ID cards
+          </Link>
           {data.can.export ? (
             <Link
               className="btn btn--secondary btn--sm"
