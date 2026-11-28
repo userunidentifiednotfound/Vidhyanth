@@ -1,0 +1,1 @@
+function s(e,l){const t=`/app/parent/children/${l}`;return[{to:e(t),label:"Overview",end:!0},{to:e(`${t}/results`),label:"Results"},{to:e(`${t}/quizzes`),label:"Quizzes"},{to:e(`${t}/report-cards`),label:"Report cards"},{to:e(`${t}/fees`),label:"Fees"},{to:e(`${t}/profile`),label:"Student profile"}]}export{s as c};

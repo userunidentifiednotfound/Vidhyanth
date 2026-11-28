@@ -1,0 +1,606 @@
+import { v } from "convex/values";
+import { query, mutation } from "./_generated/server";
+import { internalQuery, internalMutation } from "./_generated/server";
+import { Doc, Id } from "./_generated/dataModel";
+import { requirePermission } from "./lib/authz";
+import { appError } from "./lib/errors";
+import { loadPlatformSetting, savePlatformSetting } from "./lib/settings";
+
+/**\n * Phase 3 — platform operations. Every function requires the caller to be\n * authenticated and to hold the relevant platform permission. Tenant-scoped\n * data is returned only inside an organization/school context when the caller\n * has that scope.\n */
+
+export const platformOverview = query({
+  args: { minutes: v.number() },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, {
+      permission: "organization.read",
+    });
+    if (!access) {
+      throw appError("FORBIDDEN", "Platform access required.");
+    }
+
+    const rangeStart = Date.now() - args.minutes * 60 * 1000;
+
+    const organizations = await ctx.db.query("organizations").collect();
+
+    const now = Date.now();
+    let totalOrganizations = 0;
+    let activeOrganizations = 0;
+    let newOrganizationsAwaitingOnboarding = 0;
+    let archivedOrganizations = 0;
+    let totalSchools = 0;
+    let totalBranches = 0;
+
+    const orgEntries = new Map<
+      Id<"organizations">,
+      {
+        id: Id<"organizations">;
+        name: string;
+        slug: string;
+        status: string;
+        createdAt: number;
+      }
+    >();
+
+    for (const org of organizations) {
+      orgEntries.set(org._id, {
+        id: org._id,
+        name: org.name,
+        slug: org.slug,
+        status: org.status,
+        createdAt: org.createdAt,
+      });
+    }
+
+    for (const org of organizations) {
+      const schools = await ctx.db
+        .query("schools")
+        .withIndex("by_organization", (q) => q.eq("organizationId", org._id))
+        .collect();
+
+      totalSchools += schools.length;
+
+      let orgBranchCount = 0;
+      for (const school of schools) {
+        const branches = await ctx.db
+          .query("branches")
+          .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+          .collect();
+        orgBranchCount += branches.length;
+        totalBranches += branches.length;
+      }
+
+      if (org.status === "active") activeOrganizations += 1;
+      if (org.status === "archived") archivedOrganizations += 1;
+      if (
+        org.status === "active" &&
+        now - org.createdAt < 14 * 24 * 60 * 60 * 1000
+      )
+        newOrganizationsAwaitingOnboarding += 1;
+
+      totalOrganizations += 1;
+    }
+
+    const users = await ctx.db.query("users").collect();
+    let activeUsers = 0;
+    for (const user of users) {
+      if (user.status === "active") activeUsers += 1;
+    }
+
+    const demoRequests = await ctx.db
+      .query("demoRequests")
+      .withIndex("by_status_created", (q) =>
+        q.eq("status", "new").gt("createdAt", rangeStart)
+      )
+      .collect();
+    const newDemoRequests = demoRequests.length;
+
+    const subscriptions = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_status", (q) => q.eq("status", "active"))
+      .collect();
+    const activeSubscriptions = subscriptions.length;
+
+    const recentAuditEvents = await ctx.db
+      .query("auditLogs")
+      .withIndex("by_created", (q) => q.gt("createdAt", rangeStart))
+      .collect();
+
+    const recentOrganizations: {
+      id: Id<"organizations">;
+      name: string;
+      slug: string;
+      status: string;
+      schoolCount: number;
+      branchCount: number;
+      createdAt: number;
+    }[] = [];
+
+    for (const org of organizations) {
+      const schools = await ctx.db
+        .query("schools")
+        .withIndex("by_organization", (q) => q.eq("organizationId", org._id))
+        .collect();
+      let branchCount = 0;
+      for (const school of schools) {
+        const branches = await ctx.db
+          .query("branches")
+          .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+          .collect();
+        branchCount += branches.length;
+      }
+      recentOrganizations.push({
+        id: org._id,
+        name: org.name,
+        slug: org.slug,
+        status: org.status,
+        schoolCount: schools.length,
+        branchCount,
+        createdAt: org.createdAt,
+      });
+    }
+
+    const recentActivities: {
+      action: string;
+      resourceType: string;
+      outcome: string;
+      createdAt: number;
+    }[] = [];
+
+    for (const event of recentAuditEvents.slice(0, 25)) {
+      recentActivities.push({
+        action: event.action,
+        resourceType: event.resourceType,
+        outcome: event.outcome,
+        createdAt: event.createdAt,
+      });
+    }
+
+    return {
+      totalOrganizations,
+      activeOrganizations,
+      totalSchools,
+      totalBranches,
+      activeUsers,
+      newDemoRequests,
+      activeSubscriptions,
+      recentOrganizations,
+      recentActivities,
+    };
+  },
+});
+
+export const organizations = query({
+  args: {
+    search: v.optional(v.string()),
+    status: v.optional(v.string()),
+    cursor: v.optional(v.id("organizations")),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, {
+      permission: "organization.read",
+    });
+    if (!access) {
+      throw appError("FORBIDDEN", "Platform access required.");
+    }
+
+    const limit = (args.limit ?? 20) as number;
+    const searchLower = (args.search ?? "").toLowerCase().trim();
+    const status = (args.status ?? "active").toLowerCase().trim();
+
+    const allOrgs = await ctx.db.query("organizations").collect();
+
+    let filtered: Doc<"organizations">[] = allOrgs;
+
+    if (status) {
+      filtered = filtered.filter((o) => o.status.toLowerCase() === status);
+    }
+
+    if (searchLower) {
+      filtered = filtered.filter(
+        (o) =>
+          o.name.toLowerCase().includes(searchLower) ||
+          o.slug.toLowerCase().includes(searchLower)
+      );
+    }
+
+    const paginated = filtered.slice(0, limit);
+    const nextCursor =
+      paginated.length === limit
+        ? paginated[paginated.length - 1]._id
+        : undefined;
+
+    const organizations = await Promise.all(
+      paginated.map(async (org) => {
+        const schoolCount = await ctx.db
+          .query("schools")
+          .withIndex("by_organization", (q) =>
+            q.eq("organizationId", org._id)
+          )
+          .collect();
+        const schools = await ctx.db
+          .query("schools")
+          .withIndex("by_organization", (q) =>
+            q.eq("organizationId", org._id)
+          )
+          .collect();
+
+        let branchCount = 0;
+        for (const school of schools) {
+          const branches = await ctx.db
+            .query("branches")
+            .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+            .collect();
+          branchCount += branches.length;
+        }
+
+        return {
+          _id: org._id,
+          _creationTime: org._creationTime,
+          name: org.name,
+          slug: org.slug,
+          status: org.status,
+          createdByUserId: org.createdByUserId,
+          createdAt: org.createdAt,
+          updatedAt: org.updatedAt,
+          schoolCount: schoolCount.length,
+          branchCount,
+        };
+      })
+    );
+
+    return {
+      organizations,
+      nextCursor,
+      hasMore: paginated.length === limit,
+      total: filtered.length,
+    };
+  },
+});
+
+export const organization = query({
+  args: { organizationId: v.id("organizations") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, {
+      permission: "organization.read",
+    });
+    if (!access) {
+      throw appError("FORBIDDEN", "Platform access required.");
+    }
+
+    const org = await ctx.db.query("organizations").withId(args.organizationId);
+    if (!org) {
+      throw appError("NOT_FOUND", "Organization not found.");
+    }
+
+    const schools = await ctx.db
+      .query("schools")
+      .withIndex("by_organization", (q) => q.eq("organizationId", org._id))
+      .collect();
+
+    const schoolsWithBranches = await Promise.all(
+      schools.map(async (school) => {
+        const branches = await ctx.db
+          .query("branches")
+          .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+          .collect();
+        return {
+          _id: school._id,
+          _creationTime: school._creationTime,
+          organizationId: school.organizationId,
+          name: school.name,
+          slug: school.slug,
+          status: school.status,
+          createdAt: school.createdAt,
+          updatedAt: school.updatedAt,
+          branches,
+        };
+      })
+    );
+
+    const memberships = await ctx.db
+      .query("memberships")
+      .withIndex("by_organization_status", (q) =>
+        q.eq("organizationId", org._id).eq("status", "active")
+      )
+      .collect();
+
+    const users = await Promise.all(
+      memberships.map(async (m) => {
+        const user = await ctx.db.query("users").withId(m.userId);
+        return user ? { user } : null;
+      })
+    );
+
+    const recentAuditEvents = await ctx.db
+      .query("auditLogs")
+      .withIndex("by_organization_created", (q) =>
+        q.eq("organizationId", org._id).gt("createdAt", Date.now() - 7 * 24 * 60 * 60 * 1000)
+      )
+      .collect();
+
+    return {
+      organization: org,
+      schools: schoolsWithBranches,
+      activeMemberships: memberships,
+      users: users.filter(Boolean) as { user: Doc<"users"> }[],
+      recentAuditEvents: recentAuditEvents.slice(0, 30),
+    };
+  },
+});
+
+export const schools = query({
+  args: {
+    organizationId: v.id("organizations"),
+    search: v.optional(v.string()),
+    status: v.optional(v.string()),
+    cursor: v.optional(v.id("schools")),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, {
+      permission: "school.read",
+    });
+    if (!access) {
+      throw appError("FORBIDDEN", "Platform access required.");
+    }
+
+    const limit = (args.limit ?? 25) as number;
+    const searchLower = (args.search ?? "").toLowerCase().trim();
+    const statusFilter = (args.status ?? "").toLowerCase().trim();
+
+    const schools = await ctx.db
+      .query("schools")
+      .withIndex("by_organization", (q) => q.eq("organizationId", args.organizationId))
+      .collect();
+
+    let filtered = schools;
+
+    if (statusFilter) {
+      filtered = filtered.filter((s) => s.status.toLowerCase() === statusFilter);
+    }
+
+    if (searchLower) {
+      filtered = filtered.filter(
+        (s) =>
+          s.name.toLowerCase().includes(searchLower) ||
+          s.slug.toLowerCase().includes(searchLower)
+      );
+    }
+
+    const paginated = filtered.slice(0, limit);
+    const nextCursor =
+      paginated.length === limit
+        ? paginated[paginated.length - 1]._id
+        : undefined;
+
+    const schoolsWithBranches = await Promise.all(
+      paginated.map(async (school) => {
+        const branches = await ctx.db
+          .query("branches")
+          .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+          .collect();
+        return {
+          _id: school._id,
+          _creationTime: school._creationTime,
+          organizationId: school.organizationId,
+          name: school.name,
+          slug: school.slug,
+          status: school.status,
+          createdAt: school.createdAt,
+          updatedAt: school.updatedAt,
+          branchCount: branches.length,
+          branches,
+        };
+      })
+    );
+
+    return {
+      schools: schoolsWithBranches,
+      nextCursor,
+      hasMore: paginated.length === limit,
+    };
+  },
+});
+
+export const platformUsers = query({
+  args: {
+    search: v.optional(v.string()),
+    status: v.optional(v.string()),
+    cursor: v.optional(v.id("users")),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, {
+      permission: "user.read",
+    });
+    if (!access) {
+      throw appError("FORBIDDEN", "Platform access required.");
+    }
+
+    const limit = (args.limit ?? 25) as number;
+    const searchLower = (args.search ?? "").toLowerCase().trim();
+    const statusFilter = (args.status ?? "").toLowerCase().trim();
+
+    const allUsers = await ctx.db.query("users").collect();
+
+    let filtered = allUsers;
+
+    if (statusFilter) {
+      filtered = filtered.filter((u) =>
+        u.status ? u.status.toLowerCase() === statusFilter : false
+      );
+    }
+
+    if (searchLower) {
+      filtered = filtered.filter(
+        (u) =>
+          u.name?.toLowerCase().includes(searchLower) ||
+          u.email?.toLowerCase().includes(searchLower)
+      );
+    }
+
+    const paginated = filtered.slice(0, limit);
+    const nextCursor =
+      paginated.length === limit
+        ? paginated[paginated.length - 1]._id
+        : undefined;
+
+    const usersWithMemberships = await Promise.all(
+      paginated.map(async (user) => {
+        const memberships = await ctx.db
+          .query("memberships")
+          .withIndex("by_user_status", (q) =>
+            q.eq("userId", user._id).eq("status", "active")
+          )
+          .collect();
+
+        const roleKeys: string[] = [];
+        for (const m of memberships) {
+          const roleGrants = await ctx.db
+            .query("membershipRoles")
+            .withIndex("by_membership", (q) => q.eq("membershipId", m._id))
+            .collect();
+          for (const rg of roleGrants) {
+            roleKeys.push(rg.roleKey);
+          }
+        }
+
+        return {
+          _id: user._id,
+          _creationTime: user._creationTime,
+          name: user.name,
+          email: user.email,
+          status: user.status,
+          lastLoginAt: user.lastLoginAt,
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt,
+          membershipCount: memberships.length,
+          roles: Array.from(new Set(roleKeys)),
+        };
+      })
+    );
+
+    return {
+      users: usersWithMemberships,
+      nextCursor,
+      hasMore: paginated.length === limit,
+      total: filtered.length,
+    };
+  },
+});
+
+export const updateOrganizationStatus = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    status: v.union(
+      v.literal("active"),
+      v.literal("suspended"),
+      v.literal("archived")
+    ),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, {
+      permission: "organization.update",
+    });
+    if (!access) {
+      throw appError("FORBIDDEN", "Platform access required.");
+    }
+
+    const org = await ctx.db.query("organizations").withId(args.organizationId);
+    if (!org) {
+      throw appError("NOT_FOUND", "Organization not found.");
+    }
+
+    if (org.status === args.status) {
+      return { ok: true, status: org.status };
+    }
+
+    await ctx.db.patch(args.organizationId, {
+      status: args.status,
+      updatedAt: Date.now(),
+    });
+
+    return {
+      ok: true,
+      status: args.status,
+    };
+  },
+});
+
+export const updateUserStatus = mutation({
+  args: {
+    userId: v.id("users"),
+    status: v.union(
+      v.literal("active"),
+      v.literal("suspended"),
+      v.literal("deactivated")
+    ),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, {
+      permission: "user.update",
+    });
+    if (!access) {
+      throw appError("FORBIDDEN", "Platform access required.");
+    }
+
+    const user = await ctx.db.query("users").withId(args.userId);
+    if (!user) {
+      throw appError("NOT_FOUND", "User not found.");
+    }
+
+    await ctx.db.patch(args.userId, {
+      status: args.status,
+      updatedAt: Date.now(),
+      ...(args.status !== "deactivated"
+        ? { deactivatedAt: undefined }
+        : { deactivatedAt: Date.now() }),
+    });
+
+    return {
+      userId: args.userId,
+      status: args.status,
+    };
+  },
+});
+
+export const platformSetting = query({
+  args: { key: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, {
+      permission: "organization.read",
+    });
+    if (!access) {
+      throw appError("FORBIDDEN", "Platform access required.");
+    }
+
+    const setting = await loadPlatformSetting(ctx, args.key);
+    return setting;
+  },
+});
+
+export const savePlatformSetting = mutation({
+  args: {
+    key: v.string(),
+    value: v.string(),
+    type: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, {
+      permission: "organization.update",
+    });
+    if (!access) {
+      throw appError("FORBIDDEN", "Platform access required.");
+    }
+
+    await savePlatformSetting(ctx, {
+      key: args.key,
+      value: args.value,
+      type: args.type,
+      updatedByUserId: access.userId,
+    });
+
+    return { ok: true };
+  },
+});
